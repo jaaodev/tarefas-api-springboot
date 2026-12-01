@@ -1,5 +1,6 @@
 package br.com.estudos.tarefas_api.repository;
 
+import br.com.estudos.tarefas_api.entity.Prioridade;
 import br.com.estudos.tarefas_api.entity.Tarefa;
 import br.com.estudos.tarefas_api.entity.Usuario;
 import jakarta.persistence.EntityManager;
@@ -390,6 +391,38 @@ public class TarefaRepositoryTest {
         assertEquals(
                 1,
                 statistics.getPrepareStatementCount()
+        );
+    }
+
+    @Test
+    void deveSalvarTarefaComPrioridade() {
+        Usuario usuario = new Usuario(
+                "João",
+                "joao@email.com"
+        );
+
+        Usuario usuarioSalvo = usuarioRepository.save(usuario);
+
+        Tarefa tarefa = new Tarefa(
+                "Utilizando Enums..",
+                true
+        );
+
+        tarefa.setUsuario(usuarioSalvo);
+        tarefa.setPrioridade(Prioridade.ALTA);
+        tarefaRepository.save(tarefa);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        Optional<Tarefa> tarefaOptional = tarefaRepository.findById(tarefa.getId());
+
+        assertTrue(
+                tarefaOptional.isPresent()
+        );
+        assertEquals(
+                Prioridade.ALTA,
+                tarefaOptional.get().getPrioridade()
         );
     }
 }
