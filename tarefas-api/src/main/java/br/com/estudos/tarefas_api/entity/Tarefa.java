@@ -13,6 +13,8 @@ public class Tarefa {
     private Usuario usuario;
     private String descricao;
     private boolean concluida;
+    @Enumerated(EnumType.STRING)
+    private Prioridade prioridade;
 
     protected Tarefa() {
     }
@@ -54,5 +56,13 @@ public class Tarefa {
 
     public void setConcluida(boolean concluida) {
         this.concluida = concluida;
+    }
+
+    public Prioridade getPrioridade() {
+        return prioridade;
+    }
+
+    public void setPrioridade(Prioridade prioridade) {
+        this.prioridade = prioridade;
     }
 }
