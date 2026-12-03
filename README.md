@@ -1,181 +1,86 @@
-# API de Tarefas — Spring Boot
+# API de Tarefas
 
-Projeto de estudos em **Java 21 e Spring Boot** para praticar o desenvolvimento de uma API REST, organização em camadas, DTOs, validação de dados e tratamento de exceções.
+API REST em Java e Spring Boot para cadastrar usuários e gerenciar tarefas. Comecei o projeto com uma lista em memória e evoluí para PostgreSQL. Usei o projeto para praticar persistência, validação, testes automatizados e análise das consultas geradas pelo Hibernate.
 
-> **Status:** em desenvolvimento. As tarefas ficam armazenadas em memória (`ArrayList`); ao reiniciar a aplicação, os dados cadastrados são perdidos e as duas tarefas de exemplo são recriadas.
+**Tecnologias:** Java 21, Spring Boot 4, Spring Web MVC, Spring Data JPA, Hibernate, PostgreSQL, Flyway, Maven, JUnit 5 e Mockito.
 
-## Tecnologias
+## O que a API faz
 
-- Java 21
-- Spring Boot 4
-- Spring Web MVC
-- Jakarta Bean Validation (`@Valid` e `@NotBlank`)
-- Maven e Maven Wrapper
-- IntelliJ IDEA e HTTP Client para testes manuais
+- Cadastra usuários e vincula cada nova tarefa a um usuário existente.
+- Permite consultar, listar, filtrar, paginar, concluir e excluir tarefas.
+- Valida a entrada com DTOs e centraliza os erros HTTP em um `@RestControllerAdvice`.
+- Usa migrações SQL versionadas com Flyway para manter a estrutura do banco.
 
-## Funcionalidades
+## Como rodar localmente
 
-- Cadastrar tarefas com ID gerado automaticamente pelo servidor.
-- Listar as tarefas cadastradas.
-- Consultar uma tarefa pelo ID.
-- Marcar uma tarefa como concluída.
-- Excluir uma tarefa.
-- Validar descrições obrigatórias e retornar respostas HTTP apropriadas.
-- Centralizar o tratamento de exceções com `@RestControllerAdvice`.
+Você precisa de **JDK 21** e **PostgreSQL**. Crie um banco vazio chamado `tarefas_db` no PostgreSQL local (porta `5432`). O Flyway cria as tabelas na primeira execução. Use um usuário do banco com permissão para aplicar as migrações.
 
-## Endpoints
+Clone o repositório e, no Windows, rode no PowerShell:
 
-| Método | Rota | Descrição |
-| --- | --- | --- |
-| `GET` | `/tarefas` | Exibe mensagem de boas-vindas |
-| `GET` | `/tarefas/lista` | Lista todas as tarefas |
-| `GET` | `/tarefas/{id}` | Busca uma tarefa pelo ID |
-| `POST` | `/tarefas` | Cadastra uma tarefa |
-| `PATCH` | `/tarefas/{id}/concluir` | Marca uma tarefa como concluída |
-| `DELETE` | `/tarefas/{id}` | Exclui uma tarefa |
+```powershell
+git clone https://github.com/jaaodev/tarefas-api-springboot.git
+cd tarefas-api-springboot/tarefas-api
+$env:DB_USER = "seu_usuario"
+$env:DB_PASSWORD = "sua_senha"
+$env:SPRING_PROFILES_ACTIVE = "dev"
+.\mvnw.cmd spring-boot:run
+```
 
-Existe também uma rota de demonstração `GET /tarefa`, que retorna um objeto de exemplo fixo.
+No Linux ou macOS, defina as mesmas variáveis com `export` e rode `./mvnw spring-boot:run`. O perfil `dev` usa `http://localhost:8081` por padrão. Se usar o [arquivo de requisições](requisicoes.http), ajuste a porta dos exemplos para a da sua aplicação.
 
-### Exemplo: cadastrar uma tarefa
+## Exemplo: do cadastro à conclusão
 
-**Requisição**
+**1. Cadastre um usuário:**
 
 ```http
-POST http://localhost:8080/tarefas
+POST http://localhost:8081/usuarios
+Content-Type: application/json
+
+{
+  "nome": "Usuário de demonstração",
+  "email": "demo@example.com"
+}
+```
+
+A resposta é `201 Created` com uma mensagem em texto. Pegue o ID do usuário no PostgreSQL, por exemplo com `SELECT id FROM usuarios WHERE email = 'demo@example.com' ORDER BY id DESC LIMIT 1;`.
+
+**2. Cadastre uma tarefa:** troque o `1` pelo ID obtido no passo anterior.
+
+```http
+POST http://localhost:8081/tarefas
 Content-Type: application/json
 
 {
   "descricao": "Estudar Spring Boot",
-  "concluida": false
+  "concluida": false,
+  "usuarioId": 1
 }
 ```
 
-**Resposta esperada:** `201 Created`, com uma mensagem de confirmação. O ID é gerado pelo servidor, portanto não precisa ser informado no JSON.
+A resposta é `201 Created` com uma mensagem em texto. O ID da tarefa é gerado no banco e não vem no corpo da resposta.
 
-**Consultar tarefas**
+**3. Consulte e conclua a tarefa:**
 
-```http
-GET http://localhost:8080/tarefas/lista
-```
+| Método | Rota | O que esperar |
+| --- | --- | --- |
+| GET | `/tarefas/lista/dto` | Lista em JSON. Localize a tarefa recém-criada e copie o ID. |
+| GET | `/tarefas/dto/{id}` | Retorna o ID, a descrição, o estado de conclusão e os dados básicos do usuário. |
+| PATCH | `/tarefas/{id}/concluir` | Retorna `200 OK` e marca a tarefa como concluída. Repita o GET para ver `concluida: true`. |
+| DELETE | `/tarefas/{id}` | Exclui a tarefa e retorna `200 OK`. |
 
-Exemplo de item retornado:
+Descrição em branco ou ID de usuário ausente ou inválido retornam `400 Bad Request`. Um usuário ou uma tarefa que não existe retorna `404 Not Found`. Tentar concluir uma tarefa já concluída retorna `409 Conflict`.
 
-```json
-{
-  "id": 3,
-  "descricao": "Estudar Spring Boot",
-  "concluida": false
-}
-```
+## Testes e consultas
 
-## Validação e respostas HTTP
+- **Service:** testes com JUnit e Mockito cobrem cadastro e conclusão. No cadastro, uso `ArgumentCaptor` para conferir os dados enviados ao repositório.
+- **Persistência:** testes de integração com PostgreSQL verificam o relacionamento entre tarefas e usuários e comparam o carregamento sob demanda (`LAZY`) com `JOIN FETCH` e `@EntityGraph`. A comparação ajuda a observar o problema de N+1 pela quantidade de consultas SQL.
 
-A entrada de cadastro usa `CadastroTarefaDTO` e a anotação `@NotBlank` para exigir uma descrição preenchida. A aplicação utiliza `GlobalExceptionHandler` para centralizar os tratamentos de erro.
-
-| Situação | Código HTTP |
-| --- | --- |
-| Cadastro realizado | `201 Created` |
-| Consulta, conclusão ou exclusão realizada | `200 OK` |
-| Descrição inválida | `400 Bad Request` |
-| Tarefa não encontrada | `404 Not Found` |
-| Tentativa de concluir uma tarefa já concluída | `409 Conflict` |
-
-## Estrutura do projeto
-
-```text
-tarefas-api/
-├── pom.xml
-├── mvnw
-├── mvnw.cmd
-├── .mvn/wrapper/
-└── src/
-    ├── main/
-    │   ├── java/br/com/estudos/tarefas_api/
-    │   │   ├── TarefasApiApplication.java
-    │   │   ├── TarefaController.java
-    │   │   ├── TarefaService.java
-    │   │   ├── Tarefa.java
-    │   │   ├── CadastroTarefaDTO.java
-    │   │   ├── GlobalExceptionHandler.java
-    │   │   └── TarefaDuplicadaException.java
-    │   └── resources/application.properties
-    └── test/java/br/com/estudos/tarefas_api/
-        └── TarefasApiApplicationTests.java
-
-requisicoes.http
-```
-
-**Responsabilidades principais:**
-
-- **Controller:** expõe os endpoints HTTP e encaminha operações ao Service.
-- **Service:** gerencia a lista de tarefas e aplica regras de negócio.
-- **Model (`Tarefa`):** representa as informações da tarefa.
-- **DTO (`CadastroTarefaDTO`):** recebe apenas os campos necessários ao cadastro.
-- **Exception Handler:** converte exceções em respostas HTTP.
-
-## Como executar
-
-### Pré-requisitos
-
-- JDK 21
-- Git (para clonar o repositório)
-- Conexão com a internet na primeira execução, para baixar as dependências Maven
-
-1. Clone o projeto:
-
-   ```bash
-   git clone https://github.com/jaaodev/tarefas-api-springboot.git
-   cd tarefas-api-springboot/tarefas-api
-   ```
-
-2. Execute a aplicação pelo Maven Wrapper.
-
-   **Windows (PowerShell ou Prompt de Comando):**
-
-   ```powershell
-   .\mvnw.cmd spring-boot:run
-   ```
-
-   **Linux/macOS:**
-
-   ```bash
-   ./mvnw spring-boot:run
-   ```
-
-3. A API ficará disponível em `http://localhost:8080`, salvo se a porta for alterada.
-
-4. Faça requisições com o IntelliJ HTTP Client, Postman, curl ou outra ferramenta HTTP. O repositório inclui um arquivo `requisicoes.http` com exemplos.
-
-Não é necessário configurar PostgreSQL nesta versão.
-
-## Testes
-
-O projeto inclui o teste de contexto padrão gerado pelo Spring Initializr (`TarefasApiApplicationTests`).
-
-Para executar os testes:
-
-**Windows:**
+Para rodar a suíte, crie um banco vazio e separado chamado `tarefa_test_db`, mantenha as credenciais definidas e execute na pasta `tarefas-api`:
 
 ```powershell
-.\mvnw.cmd test
+.\mvnw.cmd "-Dspring.profiles.active=test" test
 ```
 
-**Linux/macOS:**
+No Linux ou macOS: `./mvnw -Dspring.profiles.active=test test`.
 
-```bash
-./mvnw test
-```
-
-> A execução do conjunto de testes via Maven ainda não foi verificada nesta revisão do repositório. Testes adicionais de regras de negócio e endpoints fazem parte das próximas etapas de estudo.
-
-## Próximas melhorias
-
-- Ampliar os testes automatizados com JUnit e ferramentas de teste do Spring.
-- Organizar as rotas seguindo convenções REST.
-- Criar operações de atualização de dados além da conclusão.
-- Integrar PostgreSQL com Spring Data JPA, substituindo o armazenamento em memória.
-- Aprimorar respostas de erro e documentação da API.
-
-## Autor
-
-Desenvolvido por [João Rocha (@jaaodev)](https://github.com/jaaodev) como projeto prático de aprendizado em Java Backend.
+Desenvolvido por [João Rocha (@jaaodev)](https://github.com/jaaodev).
